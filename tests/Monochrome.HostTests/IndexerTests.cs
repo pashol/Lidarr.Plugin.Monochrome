@@ -16,7 +16,7 @@ public class IndexerTests
             var body = path.Contains("/search/releases")
                 ? """{"releases":[{"releaseId":"r1","title":"Misbehaviour","artistNames":["Fred V"]}]}"""
                 : path.Contains("/releases/r1")
-                    ? """{"releaseId":"r1","title":"Misbehaviour","artistNames":["Fred V"],"releaseDate":"2026-11-27","upc":"5061002408183","discCount":1,"trackCount":1,"releaseType":"SINGLE","tracks":[{"discNumber":1,"trackNumber":1,"isrc":"GBCJY2601082"}]}"""
+                    ? """{"releaseId":"r1","title":"Misbehaviour","artistNames":["Fred V"],"releaseDate":"2026-11-27","upc":"5061002408183","discCount":1,"trackCount":1,"explicit":false,"releaseType":"SINGLE","tracks":[{"discNumber":1,"trackNumber":1,"isrc":"GBCJY2601082","title":"Misbehaviour","duration":181589}]}"""
                     : """{}""";
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -77,6 +77,26 @@ public class IndexerTests
         Assert.That(release.Title, Does.Contain("Misbehaviour").And.Contain("[FLAC]"));
         Assert.That(release.Codec, Is.EqualTo("FLAC"));
         Assert.That(release.IndexerId, Is.EqualTo(42));
+    }
+
+    [Test]
+    public async Task InteractiveTitlePreservesLidarrCasing()
+    {
+        var criteria = AlbumCriteria(true);
+        criteria.AlbumTitle = criteria.Albums[0].Title = "MISBEHAVIOUR";
+        var release = (await Indexer().Fetch(criteria)).Single();
+        Assert.That(release.Title, Does.Contain(" - MISBEHAVIOUR (2026)"));
+    }
+
+    [TestCase(181000, "Single", 1)]
+    [TestCase(192000, "Single", 0)]
+    [TestCase(181000, "EP", 0)]
+    public async Task AutomaticSearchRequiresMatchingTrackAndEdition(int duration, string type, int count)
+    {
+        var criteria = AlbumCriteria(false);
+        criteria.Albums[0].AlbumType = type;
+        criteria.Tracks[0].Duration = duration;
+        Assert.That(await Indexer().Fetch(criteria), Has.Count.EqualTo(count));
     }
 
     [Test]

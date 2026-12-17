@@ -26,9 +26,10 @@ Indexer und DownloadClient teilen das Protokoll `MonochromeDownloadProtocol`.
 ## Status
 
 - Katalogsuche, Matching und Diagnose sind offline getestet (`tests/Monochrome.Tests`).
-- Der Indexer veröffentlicht Releases: interaktiv `Exact` + `Possible`, automatisch nur
-  `Exact`. Da Lidarrs Search-Criteria keine UPC/ISRC führen, ist praktisch die
-  interaktive Suche der funktionierende Weg; die automatische bleibt konservativ leer.
+- Automatische Suche: nur eindeutige Treffer bei vollständiger Suche. Ohne UPC/ISRC
+  müssen Künstler, Titel, Typ, Jahr, Disc- und Trackstruktur sowie alle Tracktitel
+  und Laufzeiten (maximal 2 Sekunden Differenz pro Track) übereinstimmen.
+  Die interaktive Suche zeigt zusätzlich mögliche Treffer.
 - Der DownloadClient legt Jobs im Sidecar an (`POST /api/jobs`), spiegelt deren Status
   in Lidarrs Queue und liefert den OutputPath erst für vollständige, geprüfte Alben.
 - Echter Audioabruf setzt eine autorisierte Monochrome-Session voraus. Diese Freigabe

@@ -4,7 +4,7 @@ namespace Lidarr.Plugin.Monochrome;
 
 internal enum Kind { Artist, Release, Track }
 internal record Hit(string Id, string Title, string[] Artists, string? ReleaseId = null);
-internal record Song(int DiscNumber, int TrackNumber, string? Isrc);
+internal record Song(int DiscNumber, int TrackNumber, string? Isrc, string? Title = null, int? Duration = null);
 internal record Detail(string Id, string Title, string[] Artists, string? ReleaseId = null,
     string? Edition = null, bool? Explicit = null, int? Year = null, string? Gtin = null,
     Guid? ReleaseMbid = null, Guid? GroupMbid = null, int? DiscCount = null, int? TrackCount = null,
@@ -44,7 +44,7 @@ internal static class CatalogParser
         }
         var songs = row.TryGetProperty("tracks", out var tracks)
             ? tracks.EnumerateArray().Select(t => new Song(Number(t, "discNumber") ?? 0,
-                Number(t, "trackNumber") ?? 0, t.Text("isrc"))).ToArray() : null;
+                Number(t, "trackNumber") ?? 0, t.Text("isrc"), t.Text("title"), Number(t, "duration"))).ToArray() : null;
         return new(hit.Id, hit.Title, hit.Artists, hit.ReleaseId, row.Text("version"),
             row.TryGetProperty("explicit", out var flag) && flag.ValueKind != JsonValueKind.Null ? flag.GetBoolean() : null,
             DateTimeOffset.TryParse(row.Text("releaseDate"), out var date) ? date.Year : null,

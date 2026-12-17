@@ -6,6 +6,7 @@ using NzbDrone.Core.Indexers;
 using NzbDrone.Core.IndexerSearch.Definitions;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
+using NzbDrone.Core.Music;
 
 namespace Lidarr.Plugin.Monochrome;
 
@@ -14,8 +15,10 @@ public sealed class MonochromeIndexer : IndexerBase<MonochromeSettings>
     private static readonly HttpClient Transport = MonochromeCatalogClient.CreateTransport();
     private readonly HttpClient http;
 
-    public MonochromeIndexer(IIndexerStatusService status, IConfigService config, IParsingService parser, Logger logger)
-        : base(status, config, parser, logger) => http = Transport;
+    private readonly ITrackService? trackService;
+
+    public MonochromeIndexer(IIndexerStatusService status, IConfigService config, IParsingService parser, Logger logger, ITrackService tracks)
+        : base(status, config, parser, logger) => (http, trackService) = (Transport, tracks);
 
     internal MonochromeIndexer(HttpClient client) : base(null!, null!, null!, LogManager.GetCurrentClassLogger()) => http = client;
     public override string Name => "Monochrome";
@@ -27,9 +30,9 @@ public sealed class MonochromeIndexer : IndexerBase<MonochromeSettings>
 
     public override async Task<IList<ReleaseInfo>> Fetch(AlbumSearchCriteria searchCriteria)
     {
-        var result = await CreateSearch().FindAsync(
-            Kind.Release, ReleasePublisher.WantedFromAlbum(searchCriteria), CancellationToken.None);
-        return Publish(result, searchCriteria.InteractiveSearch);
+        var wanted = ReleasePublisher.WantedFromAlbum(searchCriteria, trackService: trackService);
+        var result = await CreateSearch().FindAsync(Kind.Release, wanted, CancellationToken.None);
+        return Publish(result, searchCriteria.InteractiveSearch, wanted);
     }
 
     public override async Task<IList<ReleaseInfo>> Fetch(ArtistSearchCriteria searchCriteria)
@@ -44,9 +47,9 @@ public sealed class MonochromeIndexer : IndexerBase<MonochromeSettings>
                 Albums = searchCriteria.Albums,
                 Tracks = searchCriteria.Tracks
             };
-            var result = await search.FindAsync(
-                Kind.Artist, ReleasePublisher.WantedFromAlbum(albumCriteria, album), CancellationToken.None);
-            releases.AddRange(Publish(result, searchCriteria.InteractiveSearch));
+            var wanted = ReleasePublisher.WantedFromAlbum(albumCriteria, album, trackService);
+            var result = await search.FindAsync(Kind.Artist, wanted, CancellationToken.None);
+            releases.AddRange(Publish(result, searchCriteria.InteractiveSearch, wanted));
         }
         return releases;
     }
@@ -58,7 +61,7 @@ public sealed class MonochromeIndexer : IndexerBase<MonochromeSettings>
         new(new MonochromeCatalogClient(http, Settings.Options(), TimeProvider.System),
             new MonochromeReleaseMatcher(), TimeProvider.System);
 
-    private IList<ReleaseInfo> Publish(SearchResult result, bool interactive)
+    private IList<ReleaseInfo> Publish(SearchResult result, bool interactive, Detail wanted)
     {
         string[] qualities = Settings.Quality == "auto" ? ["lossless", "high"] : [Settings.Quality];
         var catalog = Settings.Options().Validate();
@@ -66,7 +69,8 @@ public sealed class MonochromeIndexer : IndexerBase<MonochromeSettings>
         foreach (var candidate in ReleasePublisher.Publishable(result, interactive))
         foreach (var quality in qualities)
         {
-            var release = ReleasePublisher.ToReleaseInfo(candidate, quality, catalog);
+            // Lidarr compares the parsed album title case-sensitively against the search criteria.
+            var release = ReleasePublisher.ToReleaseInfo(candidate with { Title = wanted.Title }, quality, catalog);
             release.IndexerId = Definition.Id;
             release.Indexer = Name;
             releases.Add(release);

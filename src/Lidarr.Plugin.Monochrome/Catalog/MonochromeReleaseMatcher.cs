@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Lidarr.Plugin.Monochrome;
 
-internal enum Status { None, Conflict, Possible, Ambiguous, Exact }
+internal enum Status { None, Conflict, Possible, Ambiguous, Exact, TrackMatch }
 internal record Evidence(string Id, Status Status, string Reason);
 internal record MatchResult(Status Status, IReadOnlyList<Evidence> Reasons);
 
@@ -74,6 +74,15 @@ internal sealed class MonochromeReleaseMatcher
             if (code != "" && other != "" && code != other) return Result(Status.Conflict, "ISRC");
             recordings &= code == other && Regex.IsMatch(code, "^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$");
         }
+        // Lidarr does not supply recording identifiers or an explicit flag.
+        static string TrackTitle(string? title) => Regex.Replace(Normalize(title), @"\s*-\s*", "-");
+        if (a.Year is > 0 && a.Year == b.Year && !string.IsNullOrWhiteSpace(a.ReleaseType) &&
+            !string.IsNullOrWhiteSpace(b.ReleaseType) && x.Zip(y).All(pair =>
+                !string.IsNullOrWhiteSpace(pair.First.Title) &&
+                TrackTitle(pair.First.Title) == TrackTitle(pair.Second.Title) &&
+                pair.First.Duration is > 0 && pair.Second.Duration is > 0 &&
+                Math.Abs(pair.First.Duration.Value - pair.Second.Duration.Value) <= 2000))
+            return Result(Status.TrackMatch, "Tracktitel und Laufzeiten");
         if (a.Explicit != b.Explicit || (a.ReleaseType == null) != (b.ReleaseType == null))
             return Result(Status.Possible, "Ausgabe unklar");
         if (a.ReleaseMbid is Guid id && id != Guid.Empty && id == b.ReleaseMbid) return Result(Status.Exact, "Release-MBID");

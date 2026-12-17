@@ -7,15 +7,14 @@ namespace Lidarr.Plugin.Monochrome;
 
 internal static class ReleasePublisher
 {
-    public static Detail WantedFromAlbum(AlbumSearchCriteria criteria, Album? albumOverride = null)
+    public static Detail WantedFromAlbum(AlbumSearchCriteria criteria, Album? albumOverride = null, ITrackService? trackService = null)
     {
         var album = albumOverride ?? criteria.Albums?.FirstOrDefault();
         var tracks = criteria.Tracks ?? [];
         if (albumOverride != null)
-        {
-            var own = tracks.Where(t => t.Album?.Id == album!.Id).ToList();
-            if (own.Count > 0) tracks = own;
-        }
+            tracks = tracks.Where(t => t.Album?.Id == albumOverride.Id).ToList();
+        if (tracks.Count == 0 && album is { Id: > 0 } && trackService != null)
+            tracks = trackService.GetTracksByAlbum(album.Id);
 
         var songs = tracks
             .OrderBy(t => t.MediumNumber <= 0 ? 1 : t.MediumNumber)
@@ -23,7 +22,7 @@ internal static class ReleasePublisher
             .Select((t, i) => new Song(
                 t.MediumNumber <= 0 ? 1 : t.MediumNumber,
                 ParseTrackNumber(t.TrackNumber, t.AbsoluteTrackNumber > 0 ? t.AbsoluteTrackNumber : i + 1),
-                null))
+                null, t.Title, t.Duration))
             .ToArray();
 
         return new Detail(
@@ -46,7 +45,9 @@ internal static class ReleasePublisher
 
     public static IReadOnlyList<Detail> Publishable(SearchResult result, bool interactive)
     {
-        var allowed = interactive ? new[] { Status.Exact, Status.Possible } : [Status.Exact];
+        if (!interactive && (!result.Complete || result.Match.Status is not (Status.Exact or Status.TrackMatch)))
+            return [];
+        var allowed = interactive ? new[] { Status.Exact, Status.TrackMatch, Status.Possible } : [Status.Exact, Status.TrackMatch];
         var byId = result.Candidates.ToDictionary(c => c.Id);
         return result.Match.Reasons
             .Where(e => allowed.Contains(e.Status) && byId.ContainsKey(e.Id))
