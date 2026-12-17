@@ -18,22 +18,56 @@ public sealed class MonochromeIndexer : IndexerBase<MonochromeSettings>
         : base(status, config, parser, logger) => http = Transport;
 
     internal MonochromeIndexer(HttpClient client) : base(null!, null!, null!, LogManager.GetCurrentClassLogger()) => http = client;
-    public override string Name => "Monochrome (catalog test only)";
+    public override string Name => "Monochrome";
     public override string Protocol => nameof(MonochromeDownloadProtocol);
     public override bool SupportsRss => false;
-    public override bool SupportsSearch => false;
+    public override bool SupportsSearch => true;
 
-    // ReleaseInfo has no server-enforced preview-only flag on this host.
-    private static Task<IList<ReleaseInfo>> Withhold(bool interactive)
+    public override Task<IList<ReleaseInfo>> FetchRecent() => Task.FromResult<IList<ReleaseInfo>>([]);
+
+    public override async Task<IList<ReleaseInfo>> Fetch(AlbumSearchCriteria searchCriteria)
     {
-        if (PreviewPolicy.CanPublish(interactive, verifiedHostProtection: false))
-            throw new NotSupportedException("Preview publication requires a verified host contract.");
-        return Task.FromResult<IList<ReleaseInfo>>([]);
+        var result = await CreateSearch().FindAsync(
+            Kind.Release, ReleasePublisher.WantedFromAlbum(searchCriteria), CancellationToken.None);
+        return Publish(result, searchCriteria.InteractiveSearch);
     }
-    public override Task<IList<ReleaseInfo>> FetchRecent() => Withhold(false);
-    public override Task<IList<ReleaseInfo>> Fetch(AlbumSearchCriteria searchCriteria) => Withhold(searchCriteria.InteractiveSearch);
-    public override Task<IList<ReleaseInfo>> Fetch(ArtistSearchCriteria searchCriteria) => Withhold(searchCriteria.InteractiveSearch);
-    public override HttpRequest GetDownloadRequest(string link) => throw new NotSupportedException("Downloads disabled.");
+
+    public override async Task<IList<ReleaseInfo>> Fetch(ArtistSearchCriteria searchCriteria)
+    {
+        var releases = new List<ReleaseInfo>();
+        var search = CreateSearch();
+        foreach (var album in searchCriteria.Albums ?? [])
+        {
+            var albumCriteria = new AlbumSearchCriteria
+            {
+                Artist = searchCriteria.Artist,
+                Albums = searchCriteria.Albums,
+                Tracks = searchCriteria.Tracks
+            };
+            var result = await search.FindAsync(
+                Kind.Artist, ReleasePublisher.WantedFromAlbum(albumCriteria, album), CancellationToken.None);
+            releases.AddRange(Publish(result, searchCriteria.InteractiveSearch));
+        }
+        return releases;
+    }
+
+    // Downloads are handled by MonochromeDownloadClient via the shared protocol.
+    public override HttpRequest GetDownloadRequest(string link) => throw new NotSupportedException("Use the Monochrome download client.");
+
+    private CatalogSearch CreateSearch() =>
+        new(new MonochromeCatalogClient(http, Settings.Options(), TimeProvider.System),
+            new MonochromeReleaseMatcher(), TimeProvider.System);
+
+    private IList<ReleaseInfo> Publish(SearchResult result, bool interactive) =>
+        ReleasePublisher.Publishable(result, interactive)
+            .Select(c =>
+            {
+                var release = ReleasePublisher.ToReleaseInfo(c, Settings.Quality, Settings.Options().Validate());
+                release.IndexerId = Definition.Id;
+                release.Indexer = Name;
+                return release;
+            })
+            .ToList();
 
     protected override async Task Test(List<ValidationFailure> failures)
     {

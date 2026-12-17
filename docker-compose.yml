@@ -1,0 +1,37 @@
+services:
+  monochrome-sidecar:
+    build: ./sidecar
+    container_name: monochrome-sidecar
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      # Erzeugen mit: openssl rand -hex 32 ; leer = keine Auth (nur für lokale Tests auf Loopback!)
+      SIDECAR_TOKEN: ${SIDECAR_TOKEN:-}
+      MONOCHROME_DOWNLOAD_DIR: /downloads/monochrome
+      SIDECAR_DATA_DIR: /data
+    ports:
+      - "127.0.0.1:7331:7331"
+    volumes:
+      - ./downloads:/downloads
+      - ./sidecar-data:/data
+    expose:
+      - "7331"
+
+  lidarr:
+    image: ghcr.io/hotio/lidarr:pr-plugins-e964d88
+    container_name: lidarr
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Berlin}
+    ports:
+      - "8686:8686"
+    volumes:
+      - ./lidarr-config:/config
+      - ./music:/music
+      - ./downloads:/downloads
+      # Plugin vorher publizieren: dotnet publish src/Lidarr.Plugin.Monochrome -c Release -o plugin-publish
+      - ./plugin-publish:/config/plugins/pashol/Monochrome:ro
+    depends_on:
+      - monochrome-sidecar

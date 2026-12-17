@@ -1,35 +1,95 @@
+using System.Net;
+using System.Text;
 using NzbDrone.Core.Indexers;
 using NzbDrone.Core.IndexerSearch.Definitions;
+using NzbDrone.Core.Music;
 
 namespace Lidarr.Plugin.Monochrome;
 
 public class IndexerTests
 {
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task NoReleasesReachQueue(bool interactive)
-    {
-        using var http = new HttpClient(new DenyHandler());
-        var indexer = new MonochromeIndexer(http);
-        Assert.That(await indexer.Fetch(new AlbumSearchCriteria { InteractiveSearch = interactive }), Is.Empty);
-        Assert.That(await indexer.Fetch(new ArtistSearchCriteria { InteractiveSearch = interactive }), Is.Empty);
-        Assert.That(await indexer.FetchRecent(), Is.Empty);
-        Assert.That(indexer.SupportsRss, Is.False);
-        Assert.That(indexer.SupportsSearch, Is.False);
-        Assert.Throws<NotSupportedException>(() => indexer.GetDownloadRequest("https://example.org"));
-    }
-    private class DenyHandler : HttpMessageHandler
+    private sealed class CatalogHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
-            => throw new AssertionException("Unexpected HTTP request");
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var body = path.Contains("/search/releases")
+                ? """{"releases":[{"releaseId":"r1","title":"Misbehaviour","artistNames":["Fred V"]}]}"""
+                : path.Contains("/releases/r1")
+                    ? """{"releaseId":"r1","title":"Misbehaviour","artistNames":["Fred V"],"releaseDate":"2026-11-27","upc":"5061002408183","discCount":1,"trackCount":1,"releaseType":"SINGLE","tracks":[{"discNumber":1,"trackNumber":1,"isrc":"GBCJY2601082"}]}"""
+                    : """{}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            });
+        }
     }
+
+    private static MonochromeIndexer Indexer()
+    {
+        return new MonochromeIndexer(new HttpClient(new CatalogHandler()))
+        {
+            Definition = new IndexerDefinition
+            {
+                Id = 42,
+                Settings = new MonochromeSettings
+                {
+                    BaseUrl = "https://catalog.example/catalog",
+                    Quality = "lossless"
+                }
+            }
+        };
+    }
+
+    private static AlbumSearchCriteria AlbumCriteria(bool interactive) => new()
+    {
+        Artist = new Artist { Name = "Fred V" },
+        AlbumTitle = "Misbehaviour",
+        AlbumYear = 2026,
+        InteractiveSearch = interactive,
+        Albums = [new Album { Title = "Misbehaviour" }],
+        Tracks = [new Track { MediumNumber = 1, TrackNumber = "1", AbsoluteTrackNumber = 1, Title = "Misbehaviour" }]
+    };
+
+    [Test]
+    public async Task InteractiveSearchPublishesPossibleMatch()
+    {
+        var releases = await Indexer().Fetch(AlbumCriteria(interactive: true));
+
+        Assert.That(releases, Has.Count.EqualTo(1));
+        var release = releases[0];
+        Assert.That(release.Guid, Is.EqualTo("monochrome-r1-lossless"));
+        Assert.That(release.DownloadUrl, Does.Contain("/catalog/releases/r1").And.Contain("quality=lossless"));
+        Assert.That(release.DownloadProtocol, Is.EqualTo(nameof(MonochromeDownloadProtocol)));
+        Assert.That(release.Title, Does.Contain("Misbehaviour").And.Contain("[FLAC]"));
+        Assert.That(release.Codec, Is.EqualTo("FLAC"));
+        Assert.That(release.IndexerId, Is.EqualTo(42));
+    }
+
+    [Test]
+    public async Task AutomaticSearchWithholdsPossibleMatch()
+    {
+        var releases = await Indexer().Fetch(AlbumCriteria(interactive: false));
+        Assert.That(releases, Is.Empty);
+    }
+
+    [Test]
+    public void RecentAndRssStayDisabled()
+    {
+        var indexer = Indexer();
+        Assert.That(indexer.FetchRecent().Result, Is.Empty);
+        Assert.That(indexer.SupportsRss, Is.False);
+        Assert.That(indexer.SupportsSearch, Is.True);
+        Assert.Throws<NotSupportedException>(() => indexer.GetDownloadRequest("https://example.org"));
+    }
+
     [Test]
     public void PluginIsDiscoverable()
     {
         var types = typeof(MonochromeIndexer).Assembly.GetExportedTypes();
         Assert.That(types.Count(typeof(NzbDrone.Core.Plugins.IPlugin).IsAssignableFrom), Is.EqualTo(1));
         Assert.That(types.Count(typeof(IIndexer).IsAssignableFrom), Is.EqualTo(1));
-        Assert.That(types.Any(typeof(NzbDrone.Core.Download.IDownloadClient).IsAssignableFrom), Is.False);
+        Assert.That(types.Count(typeof(NzbDrone.Core.Download.IDownloadClient).IsAssignableFrom), Is.EqualTo(1));
         Assert.That(new MonochromeSettings { BaseUrl = "http://example.org" }.Validate().IsValid, Is.False);
     }
 }

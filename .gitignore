@@ -5,3 +5,9 @@ obj/
 *.flac
 *.pdf
 TestResults/
+plugin-publish/
+.env
+lidarr-config/
+downloads/
+music/
+sidecar-data/
