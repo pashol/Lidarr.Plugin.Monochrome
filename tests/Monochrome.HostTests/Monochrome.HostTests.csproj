@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <Compile Include="../../src/Lidarr.Plugin.Monochrome/Preview*.cs"/>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/Lidarr.Plugin.Monochrome/Lidarr.Plugin.Monochrome.csproj"/>
+    <Reference Include="$(LIDARR_ROOT)/Lidarr.Core.dll;$(LIDARR_ROOT)/Lidarr.Common.dll;$(LIDARR_ROOT)/FluentValidation.dll;$(LIDARR_ROOT)/NLog.dll"/>
   </ItemGroup>
 </Project>

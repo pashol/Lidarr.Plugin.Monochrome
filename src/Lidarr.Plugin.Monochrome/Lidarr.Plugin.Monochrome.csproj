@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <Version>0.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Monochrome.HostTests"/>
+    <Reference Include="$(LIDARR_ROOT)/Lidarr.Core.dll;$(LIDARR_ROOT)/Lidarr.Common.dll;$(LIDARR_ROOT)/FluentValidation.dll;$(LIDARR_ROOT)/NLog.dll" Private="false"/>
+  </ItemGroup>
+  <Target Name="RequireHost" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(LIDARR_ROOT)/Lidarr.Core.dll')" Text="Set LIDARR_ROOT to the directory containing the Lidarr plugin host assemblies."/>
+  </Target>
+</Project>

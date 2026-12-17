@@ -13,7 +13,7 @@ public class HostContractTests
         Assert.That(core.GetName().Version!.ToString(), Is.EqualTo("3.1.2.4913"));
         var fetch = core.GetType("NzbDrone.Core.Indexers.IIndexer", true)!.GetMethods()
             .Where(m => m.Name == "Fetch").Select(m => m.GetParameters().Single().ParameterType).ToArray();
-        Assert.That(fetch.Select(t => t.Name), Is.EquivalentTo(new[]{"AlbumSearchCriteria","ArtistSearchCriteria"}));
+        Assert.That(fetch.Select(t => t.Name), Is.EquivalentTo(new[] { "AlbumSearchCriteria", "ArtistSearchCriteria" }));
         Assert.That(fetch.All(t => t.GetProperty("InteractiveSearch")?.PropertyType == typeof(bool)), Is.True);
     }
 }

@@ -21,7 +21,7 @@ internal static class CatalogParser
 
     public static Hit ParseHit(JsonElement row, Kind kind)
     {
-        var id = Required(row.Text(kind.ToString().ToLowerInvariant()+"Id") ?? row.Text("id"));
+        var id = Required(row.Text(kind.ToString().ToLowerInvariant() + "Id") ?? row.Text("id"));
         if (kind == Kind.Artist)
             return new(id, Required(row.Text("displayName") ?? row.Text("name")), []);
         var names = row.TryGetProperty("artistNames", out var artists)
@@ -38,17 +38,17 @@ internal static class CatalogParser
         if (hit.Id != expected) throw new InvalidDataException("Mismatched catalog ID.");
         if (kind == Kind.Artist)
         {
-            var ids = new[]{"albums","singles"}.SelectMany(k => row.GetProperty(k).EnumerateArray())
+            var ids = new[] { "albums", "singles" }.SelectMany(k => row.GetProperty(k).EnumerateArray())
                 .Select(r => Required(r.Text("releaseId") ?? r.Text("id"))).ToArray();
-            return new(hit.Id, hit.Title, [], Releases:ids);
+            return new(hit.Id, hit.Title, [], Releases: ids);
         }
         var songs = row.TryGetProperty("tracks", out var tracks)
-            ? tracks.EnumerateArray().Select(t => new Song(Number(t,"discNumber") ?? 0,
-                Number(t,"trackNumber") ?? 0, t.Text("isrc"))).ToArray() : null;
+            ? tracks.EnumerateArray().Select(t => new Song(Number(t, "discNumber") ?? 0,
+                Number(t, "trackNumber") ?? 0, t.Text("isrc"))).ToArray() : null;
         return new(hit.Id, hit.Title, hit.Artists, hit.ReleaseId, row.Text("version"),
             row.TryGetProperty("explicit", out var flag) && flag.ValueKind != JsonValueKind.Null ? flag.GetBoolean() : null,
             DateTimeOffset.TryParse(row.Text("releaseDate"), out var date) ? date.Year : null,
-            row.Text("upc") ?? row.Text("gtin"), DiscCount:Number(row,"discCount"), TrackCount:Number(row,"trackCount"),
-            Tracks:songs, ReleaseType:row.Text("releaseType"));
+            row.Text("upc") ?? row.Text("gtin"), DiscCount: Number(row, "discCount"), TrackCount: Number(row, "trackCount"),
+            Tracks: songs, ReleaseType: row.Text("releaseType"));
     }
 }
