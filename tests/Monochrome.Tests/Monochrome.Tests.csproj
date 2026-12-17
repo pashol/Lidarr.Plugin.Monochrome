@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="../../src/Lidarr.Plugin.Monochrome/Catalog/*.cs"/>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="8.0.0"/>
+  </ItemGroup>
+</Project>
