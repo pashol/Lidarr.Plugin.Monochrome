@@ -76,8 +76,9 @@ in Lidarr gemountet). `SIDECAR_DATA_DIR` (`/data`) hält nur Job-Metadaten.
 
 - Katalog-URL (HTTPS, ohne Zugangsdaten, Query oder Fragment)
 - Timeout in Sekunden, Wiederholungen
-- Quality (`lossless`/`high`/`low`) — als Codec wird nur bei `lossless` „FLAC“
-  behauptet; die tatsächliche Datei validiert der Sidecar beim Download.
+- Quality: `auto` (Standard) bietet FLAC und MP3 320 getrennt an. Lidarr wählt
+  anhand des Künstlerprofils. Die Verfügbarkeit prüft der Sidecar erst beim
+  Download. `lossless`, `high` und `low` bleiben als feste Auswahl erhalten.
 
 ## Dokumentation
 

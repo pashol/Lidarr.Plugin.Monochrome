@@ -52,6 +52,19 @@ public class IndexerTests
     };
 
     [Test]
+    public async Task AutoOffersDistinctFlacAndMp3Releases()
+    {
+        var indexer = Indexer();
+        var settings = (MonochromeSettings)indexer.Definition.Settings;
+        settings.Quality = new MonochromeSettings().Quality;
+        Assert.That(settings.Validate().IsValid, Is.True);
+        var releases = await indexer.Fetch(AlbumCriteria(true));
+        Assert.That(releases.Select(r => r.Guid), Is.EquivalentTo(new[] { "monochrome-r1-lossless", "monochrome-r1-high" }));
+        Assert.That(releases.Single(r => r.Title.Contains("[MP3 320]")).DownloadUrl, Does.EndWith("?quality=high"));
+        Assert.That(releases.Single(r => r.Title.Contains("[FLAC]")).DownloadUrl, Does.EndWith("?quality=lossless"));
+    }
+
+    [Test]
     public async Task InteractiveSearchPublishesPossibleMatch()
     {
         var releases = await Indexer().Fetch(AlbumCriteria(interactive: true));

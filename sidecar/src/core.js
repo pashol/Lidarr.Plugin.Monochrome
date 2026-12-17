@@ -1,9 +1,32 @@
 import fs from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+
+const run = promisify(execFile);
+
+async function tagReleaseTrack(file, tags, quality) {
+  const ext = path.extname(file);
+  if (quality === 'lossless' || quality === 'high') {
+    const { stdout } = await run('ffprobe', ['-v', 'error', '-select_streams', 'a:0',
+      '-show_entries', 'stream=codec_name,bit_rate', '-of', 'json', file]);
+    const audio = JSON.parse(stdout).streams[0];
+    if (quality === 'lossless' && (ext !== '.flac' || audio?.codec_name !== 'flac'))
+      throw new Error(`Expected FLAC, received ${audio?.codec_name || 'unknown'} (${ext})`);
+    if (quality === 'high' && (ext !== '.mp3' || audio?.codec_name !== 'mp3' || Number(audio.bit_rate) !== 320000))
+      throw new Error(`Expected MP3 320, received ${audio?.codec_name || 'unknown'} (${audio?.bit_rate || '?'} bit/s)`);
+  }
+  if (!['.mp3', '.flac', '.m4a', '.opus', '.ogg'].includes(ext)) return;
+  const temp = path.join(path.dirname(file), `.tagged${ext}`);
+  const metadata = Object.entries(tags).filter(([, value]) => value)
+    .flatMap(([key, value]) => ['-metadata', `${key}=${value}`]);
+  await run('ffmpeg', ['-nostdin', '-v', 'error', '-i', file, '-map', '0', '-c', 'copy', ...metadata, temp]);
+  await fs.promises.rename(temp, file);
+}
 
 export const DEFAULT_API = 'https://conductor.monochrome.st';
 export const DEFAULT_WEB = 'https://monochrome.st';
@@ -51,8 +74,6 @@ export function createCore(deps = {}) {
   const chromePathFn = deps.chromePath || systemChromePath;
   const downloadDir = expandHome(deps.downloadDir || process.env.MONOCHROME_DOWNLOAD_DIR || path.join(os.homedir(), 'Music', 'Monochrome'));
 
-  let browserPromise = null;
-  let pagePromise = null;
   let sessionCache = null;
   let sessionPromise = null;
 
@@ -132,25 +153,21 @@ export function createCore(deps = {}) {
   }
 
   // ---------- browser session (Turnstile via local Chrome) ----------
-  async function getPage() {
-    if (!pagePromise) {
-      pagePromise = (async () => {
-        if (!browserPromise) {
-          const puppeteer = deps.puppeteer || (await import('puppeteer-core')).default;
-          browserPromise = puppeteer.launch({
-            executablePath: chromePathFn(),
-            headless: true,
-            ignoreDefaultArgs: ['--enable-automation'],
-            args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-blink-features=AutomationControlled', '--window-size=1280,900', '--lang=en-US'],
-          });
-        }
-        const browser = await browserPromise;
-        const page = await browser.newPage();
-        await page.setUserAgent(UA);
-        return page;
-      })();
+  async function getSessionToken() {
+    const puppeteer = deps.puppeteer || (await import('puppeteer-core')).default;
+    const browser = await puppeteer.launch({
+      executablePath: chromePathFn(),
+      headless: true,
+      ignoreDefaultArgs: ['--enable-automation'],
+      args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-blink-features=AutomationControlled', '--window-size=1280,900', '--lang=en-US'],
+    });
+    try {
+      const page = await browser.newPage();
+      await page.setUserAgent(UA);
+      return await acquireTurnstileToken(page);
+    } finally {
+      await browser.close();
     }
-    return pagePromise;
   }
 
   async function acquireTurnstileToken(page) {
@@ -196,8 +213,7 @@ export function createCore(deps = {}) {
   }
 
   async function createSession() {
-    const page = await getPage();
-    const token = await acquireTurnstileToken(page);
+    const token = await getSessionToken();
     const res = await fetchImpl(`${apiBase}/session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -320,6 +336,7 @@ export function createCore(deps = {}) {
     if (!rawTracks.length) throw new Error(`Release ${releaseId} has no tracks`);
     const artistName = detail.artists?.[0]?.name || detail.artistNames?.[0] || 'Unknown Artist';
     const albumTitle = detail.title || releaseId;
+    const year = String(detail.releaseDate ?? detail.year ?? '').match(/^\d{4}(?=-|$)/)?.[0];
     const staging = path.join(downloadDir, '.incomplete', sanitize(jobId || releaseId) || 'job');
     await fs.promises.mkdir(staging, { recursive: true });
     const discOf = (raw, i) => Number(raw.discNumber ?? raw.disc ?? 1) || 1;
@@ -338,16 +355,26 @@ export function createCore(deps = {}) {
           : String(num).padStart(2, '0');
         const base = `${prefix} - ${sanitize(slim.title || trackId)}`;
         const result = await downloadTrackToFile(slim, quality, staging, base);
+        await tagReleaseTrack(result.path, {
+          album: albumTitle, album_artist: artistName, artist: slim.artists.join('; ') || artistName,
+          title: slim.title || trackId, date: year, track: num, disc: discOf(raw, i), isrc: slim.isrc,
+        }, quality);
         files.push(result.path);
-        totalBytes += result.sizeBytes;
+        totalBytes += (await fs.promises.stat(result.path)).size;
         onProgress?.(i + 1, rawTracks.length, totalBytes);
       }
     } catch (e) {
       await fs.promises.rm(staging, { recursive: true, force: true }).catch(() => {});
       throw e;
     }
-    let finalDir = path.join(downloadDir, sanitize(`${artistName} - ${albumTitle}`));
-    for (let n = 1; fs.existsSync(finalDir); n++) finalDir = path.join(downloadDir, `${sanitize(`${artistName} - ${albumTitle}`)} (${n})`);
+    const artist = sanitize(artistName);
+    const artistDir = path.join(downloadDir, !artist || ['.', '..', '.incomplete'].includes(artist) ? 'Unknown Artist' : artist);
+    const album = sanitize(albumTitle).replace(/^\.+$/, '') || 'Unknown Album';
+    const target = path.join(artistDir, year ? `${album} (${year})` : album);
+    await fs.promises.mkdir(artistDir, { recursive: true });
+    if ((await fs.promises.lstat(artistDir)).isSymbolicLink()) throw new Error('Unsafe artist directory');
+    let finalDir = target;
+    for (let n = 1; fs.existsSync(finalDir); n++) finalDir = `${target} (${n})`;
     await fs.promises.rename(staging, finalDir);
     return {
       outputPath: finalDir,

@@ -58,16 +58,21 @@ public sealed class MonochromeIndexer : IndexerBase<MonochromeSettings>
         new(new MonochromeCatalogClient(http, Settings.Options(), TimeProvider.System),
             new MonochromeReleaseMatcher(), TimeProvider.System);
 
-    private IList<ReleaseInfo> Publish(SearchResult result, bool interactive) =>
-        ReleasePublisher.Publishable(result, interactive)
-            .Select(c =>
-            {
-                var release = ReleasePublisher.ToReleaseInfo(c, Settings.Quality, Settings.Options().Validate());
-                release.IndexerId = Definition.Id;
-                release.Indexer = Name;
-                return release;
-            })
-            .ToList();
+    private IList<ReleaseInfo> Publish(SearchResult result, bool interactive)
+    {
+        string[] qualities = Settings.Quality == "auto" ? ["lossless", "high"] : [Settings.Quality];
+        var catalog = Settings.Options().Validate();
+        var releases = new List<ReleaseInfo>();
+        foreach (var candidate in ReleasePublisher.Publishable(result, interactive))
+        foreach (var quality in qualities)
+        {
+            var release = ReleasePublisher.ToReleaseInfo(candidate, quality, catalog);
+            release.IndexerId = Definition.Id;
+            release.Indexer = Name;
+            releases.Add(release);
+        }
+        return releases;
+    }
 
     protected override async Task Test(List<ValidationFailure> failures)
     {
