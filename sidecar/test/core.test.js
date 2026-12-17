@@ -71,8 +71,8 @@ test('resolvePlayUrl retries on 429 respecting Retry-After', async () => {
   assert.deepEqual(waits, [2000]);
 });
 
-function releaseCore(t, { failSecondPlay = false, format = 'flac' } = {}) {
-  const audio = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc', '-t', '0.2', '-b:a', '320k', '-f', format, 'pipe:1']);
+function releaseCore(t, { failSecondPlay = false, format = 'flac', errors = [], waits = [], bitrate = '320k' } = {}) {
+  const audio = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc', '-t', '0.2', '-b:a', bitrate, '-f', format, 'pipe:1']);
   const downloadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'monochrome-core-'));
   t.after(() => fs.rmSync(downloadDir, { recursive: true, force: true }));
   const releaseDetail = {
@@ -85,6 +85,7 @@ function releaseCore(t, { failSecondPlay = false, format = 'flac' } = {}) {
   let playCalls = 0;
   const core = createCore({
     downloadDir,
+    sleep: async ms => waits.push(ms),
     sessionProvider: { async getSession() { return 'sess123'; } },
     async fetchImpl(url) {
       const u = String(url);
@@ -95,6 +96,7 @@ function releaseCore(t, { failSecondPlay = false, format = 'flac' } = {}) {
         return jsonRes({ url: `https://audio.example/${u.includes('t1') ? 'one' : 'two'}.${format}`, format, quality: 'lossless' });
       }
       if (u.includes('audio.example')) {
+        if (errors.length) return new Response(null, { status: errors.shift() });
         return {
           ok: true, status: 200,
           headers: { get: () => null },
@@ -123,6 +125,40 @@ for (const format of ['mp3', 'flac']) {
     assert.equal(tags.disc, '1');
     assert.equal(tags.date, '2025');
     assert.equal(totalBytes, files.reduce((sum, f) => sum + fs.statSync(f).size, 0));
+  });
+}
+
+test('high converts FLAC and publishes only tagged MP3 320', async t => {
+  const { core } = releaseCore(t);
+  const { files, totalBytes, outputPath } = await core.downloadRelease({ releaseId: 'r1', quality: 'high' });
+  assert.deepEqual(fs.readdirSync(outputPath).sort(), ['01 - One.mp3', '02 - Two.mp3']);
+  assert.equal(totalBytes, files.reduce((sum, f) => sum + fs.statSync(f).size, 0));
+  const info = JSON.parse(execFileSync('ffprobe', ['-v','error','-show_entries','stream=codec_name,bit_rate:format_tags=title','-of','json',files[0]]));
+  assert.equal(info.streams[0].codec_name, 'mp3');
+  assert.equal(info.streams[0].bit_rate, '320000');
+  assert.equal(info.format.tags.title, 'One');
+});
+
+test('high rejects low bitrate MP3', async t => {
+  const { core } = releaseCore(t, { format: 'mp3', bitrate: '128k' });
+  await assert.rejects(core.downloadRelease({ releaseId: 'r1', quality: 'high' }), /Expected MP3/);
+});
+
+test('audio GET recovers after 502', async t => {
+  const waits = [];
+  const { core } = releaseCore(t, { errors: [502], waits });
+  assert.equal((await core.downloadRelease({ releaseId: 'r1' })).files.length, 2);
+  assert.deepEqual(waits, [1000]);
+});
+
+for (const [status, attempts] of [[502, 3], [404, 1]]) {
+  test(`audio HTTP ${status} stops after ${attempts} attempts`, async t => {
+    const errors = Array(4).fill(status), waits = [];
+    const { core, downloadDir } = releaseCore(t, { errors, waits });
+    await assert.rejects(core.downloadRelease({ releaseId: 'r1' }), new RegExp(`HTTP ${status}`));
+    assert.equal(errors.length, 4 - attempts);
+    assert.deepEqual(waits, status === 502 ? [1000, 2000] : []);
+    assert.deepEqual(fs.readdirSync(downloadDir), ['.incomplete']);
   });
 }
 

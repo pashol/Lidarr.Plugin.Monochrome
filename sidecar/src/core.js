@@ -9,23 +9,45 @@ import { pipeline } from 'node:stream/promises';
 
 const run = promisify(execFile);
 
+async function probeAudio(file) {
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-select_streams', 'a:0',
+    '-show_entries', 'stream=codec_name,bit_rate', '-of', 'json', file]);
+  return JSON.parse(stdout).streams[0];
+}
+
+function requireMp3(audio) {
+  if (audio?.codec_name !== 'mp3' || Number(audio.bit_rate) !== 320000)
+    throw new Error(`Expected MP3 320, received ${audio?.codec_name || 'unknown'} (${audio?.bit_rate || '?'} bit/s)`);
+}
+
 async function tagReleaseTrack(file, tags, quality) {
   const ext = path.extname(file);
+  let convert = false;
   if (quality === 'lossless' || quality === 'high') {
-    const { stdout } = await run('ffprobe', ['-v', 'error', '-select_streams', 'a:0',
-      '-show_entries', 'stream=codec_name,bit_rate', '-of', 'json', file]);
-    const audio = JSON.parse(stdout).streams[0];
+    const audio = await probeAudio(file);
     if (quality === 'lossless' && (ext !== '.flac' || audio?.codec_name !== 'flac'))
       throw new Error(`Expected FLAC, received ${audio?.codec_name || 'unknown'} (${ext})`);
-    if (quality === 'high' && (ext !== '.mp3' || audio?.codec_name !== 'mp3' || Number(audio.bit_rate) !== 320000))
-      throw new Error(`Expected MP3 320, received ${audio?.codec_name || 'unknown'} (${audio?.bit_rate || '?'} bit/s)`);
+    if (quality === 'high') {
+      convert = audio?.codec_name === 'flac';
+      if (!convert) {
+        requireMp3(audio);
+        if (ext !== '.mp3') throw new Error(`Expected MP3 extension, received ${ext}`);
+      }
+    }
   }
-  if (!['.mp3', '.flac', '.m4a', '.opus', '.ogg'].includes(ext)) return;
-  const temp = path.join(path.dirname(file), `.tagged${ext}`);
+  if (!convert && !['.mp3', '.flac', '.m4a', '.opus', '.ogg'].includes(ext)) return file;
+  const output = convert ? file.slice(0, -ext.length) + '.mp3' : file;
+  const temp = path.join(path.dirname(file), `.tagged${path.extname(output)}`);
   const metadata = Object.entries(tags).filter(([, value]) => value)
     .flatMap(([key, value]) => ['-metadata', `${key}=${value}`]);
-  await run('ffmpeg', ['-nostdin', '-v', 'error', '-i', file, '-map', '0', '-c', 'copy', ...metadata, temp]);
-  await fs.promises.rename(temp, file);
+  const codec = convert
+    ? ['-map', '0:a:0', '-map', '0:v?', '-c:v', 'copy', '-c:a', 'libmp3lame', '-b:a', '320k', '-ar', '44100', '-ac', '2']
+    : ['-map', '0', '-c', 'copy'];
+  await run('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-i', file, ...codec, ...metadata, temp]);
+  if (convert) requireMp3(await probeAudio(temp));
+  await fs.promises.rename(temp, output);
+  if (output !== file) await fs.promises.unlink(file);
+  return output;
 }
 
 export const DEFAULT_API = 'https://conductor.monochrome.st';
@@ -289,8 +311,14 @@ export function createCore(deps = {}) {
     const ext = /^[a-z0-9]{2,5}$/i.test(play.format || '') ? play.format.toLowerCase() : 'flac';
     const filePath = path.join(destDir, `${baseName}.${ext}`);
 
-    const dl = await fetchImpl(audioUrl, { headers: { Accept: '*/*' } });
-    if (!dl.ok) throw new Error(`Audio download failed: HTTP ${dl.status}`);
+    let dl;
+    for (let attempt = 0; ; attempt++) {
+      dl = await fetchImpl(audioUrl, { headers: { Accept: '*/*' } });
+      if (dl.ok) break;
+      await dl.body?.cancel();
+      if (dl.status !== 502 || attempt >= 2) throw new Error(`Audio download failed: HTTP ${dl.status}`);
+      await sleep(1000 * (attempt + 1));
+    }
     const hash = crypto.createHash('sha256');
     let bytes = 0;
     const tap = new Transform({
@@ -355,12 +383,12 @@ export function createCore(deps = {}) {
           : String(num).padStart(2, '0');
         const base = `${prefix} - ${sanitize(slim.title || trackId)}`;
         const result = await downloadTrackToFile(slim, quality, staging, base);
-        await tagReleaseTrack(result.path, {
+        const tagged = await tagReleaseTrack(result.path, {
           album: albumTitle, album_artist: artistName, artist: slim.artists.join('; ') || artistName,
           title: slim.title || trackId, date: year, track: num, disc: discOf(raw, i), isrc: slim.isrc,
         }, quality);
-        files.push(result.path);
-        totalBytes += (await fs.promises.stat(result.path)).size;
+        files.push(tagged);
+        totalBytes += (await fs.promises.stat(tagged)).size;
         onProgress?.(i + 1, rawTracks.length, totalBytes);
       }
     } catch (e) {
