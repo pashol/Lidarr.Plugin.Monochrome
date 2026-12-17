@@ -81,10 +81,8 @@ in Lidarr gemountet). `SIDECAR_DATA_DIR` (`/data`) hält nur Job-Metadaten.
 
 ## Dokumentation
 
-- [Machbarkeitsbericht](docs/monochrome-machbarkeit.md)
-- [Hostvertrag](docs/host-contract.md)
-- [Sidecar-Plan](docs/superpowers/plans/2026-12-17-monochrome-sidecar.md)
-- [Katalog-Entwurf](docs/superpowers/specs/2026-12-17-monochrome-katalog-design.md)
+Interne Dokumente (Machbarkeitsbericht, Hostvertrag, Pläne) liegen lokal unter
+`docs/` und werden bewusst nicht im Git-Repository geführt.
 
 ## Nicht enthalten
 

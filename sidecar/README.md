@@ -40,4 +40,4 @@ Env: `PORT` (Default 7331), `MONOCHROME_DOWNLOAD_DIR` (Default `~/Music/Monochro
 
 Der eigentliche Audioabruf braucht eine gültige Monochrome-Session (Turnstile via
 Chromium im Sidecar). Ohne geklärte Zugangsberechtigung keine Live-Downloads —
-siehe `../docs/monochrome-machbarkeit.md`.
+siehe die lokalen Projektdokumente (nicht im Git-Repo enthalten).
