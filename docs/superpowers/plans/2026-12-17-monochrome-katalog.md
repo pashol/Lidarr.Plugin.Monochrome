@@ -31,7 +31,7 @@
 
 Alle Pfade relativ zum Repository. `P` = `src/Lidarr.Plugin.Monochrome`, `T` = `tests/Monochrome.Tests`, `H` = `tests/Monochrome.HostTests`. Katalog und Matching liegen in `P/Catalog` und werden für Offline-Tests als verknüpfte Quelldateien in `T` kompiliert. Der Hosttest lädt die tatsächlich gebaute Plugin-DLL. Keine Abhängigkeit der Produktion von Testprojekten.
 
-### 1. Hostvertrag und Grenzen der Vorschau
+### Task 1: Hostvertrag und Grenzen der Vorschau
 
 **Dateien:** Neu `global.json`, `.gitignore`, `H/Monochrome.HostTests.csproj`, `H/HostContractTests.cs`, `H/PreviewPolicyTests.cs`, `P/PreviewPolicy.cs`, `docs/host-contract.md`.
 
@@ -50,7 +50,7 @@ public void PublishRequiresBoth(bool interactive, bool protection, bool expected
 - [ ] `dotnet test tests/Monochrome.HostTests --filter PublishRequiresBoth` → zuerst fehlende Policy, dann `CanPublish` als Konjunktion implementieren und erneut ausführen → drei grüne Fälle. Hostvertrag separat per Reflection auf beide `Fetch`-Überladungen prüfen; fehlender Host ist ein dokumentierter Blocker.
 - [ ] `git add global.json .gitignore tests/Monochrome.HostTests src/Lidarr.Plugin.Monochrome/PreviewPolicy.cs docs/host-contract.md` und `git commit -m "test: pin Lidarr host contract and guard preview publication"`.
 
-### 2. HTTP-Vertrag und Fehlerverhalten
+### Task 2: HTTP-Vertrag und Fehlerverhalten
 
 **Dateien:** Neu `T/Monochrome.Tests.csproj`, `T/CatalogClientTests.cs`, `T/ScriptedHandler.cs`, `P/Catalog/CatalogOptions.cs`, `P/Catalog/MonochromeCatalogClient.cs`, `P/Catalog/CatalogModels.cs`.
 
@@ -68,7 +68,7 @@ Assert.That(handler.Attempts, Is.EqualTo(1)); // separater Fall: 429, Retry-Afte
 - [ ] `dotnet test tests/Monochrome.Tests --filter CatalogClientTests` → alle Fälle grün, keine externen Anfragen.
 - [ ] `git add src/Lidarr.Plugin.Monochrome/Catalog tests/Monochrome.Tests` und `git commit -m "feat: validate catalog responses and bound requests"`.
 
-### 3. Ausgaben und Aufnahmen vergleichen
+### Task 3: Ausgaben und Aufnahmen vergleichen
 
 **Dateien:** Neu `P/Catalog/MonochromeReleaseMatcher.cs`, `T/ReleaseMatcherTests.cs`, `T/CatalogExamples.cs`.
 
@@ -88,7 +88,7 @@ Assert.That(Match(single, [noIds]).Status, Is.EqualTo(Status.Possible));
 - [ ] Zusätzliche Tests für führende Nullen, falsche Prüfziffer, vertauschte Tracks, gleiche Gruppe bei abweichender Release-MBID, Live/Remaster und zwei unterschiedliche Künstlernamen aus dem Entwurf. `dotnet test tests/Monochrome.Tests --filter ReleaseMatcherTests` → grün.
 - [ ] `git add src/Lidarr.Plugin.Monochrome/Catalog tests/Monochrome.Tests` und `git commit -m "feat: distinguish recordings and release editions"`.
 
-### 4. Suchablauf und Diagnosebericht
+### Task 4: Suchablauf und Diagnosebericht
 
 **Dateien:** Neu `P/Catalog/CatalogSearch.cs`, `T/CatalogSearchTests.cs`, `T/DiagnosticReport.cs`, `T/LiveCatalogTests.cs`.
 
@@ -106,7 +106,7 @@ Assert.That(DiagnosticReport.Render(result), Does.Contain("Audioqualität: unbek
 - [ ] `dotnet test tests/Monochrome.Tests --filter CatalogSearchTests` → grün. Einen separaten `[Explicit]`-Katalogtest für die Referenz-ISRC unabhängig von Trefferreihenfolge anlegen, bis zur Freigabe nicht starten. Kein Audioendpunkt im Testhandler zulässig.
 - [ ] `git add src/Lidarr.Plugin.Monochrome/Catalog tests/Monochrome.Tests` und `git commit -m "feat: resolve catalog searches and explain uncertain matches"`.
 
-### 5. Isolierte Lidarr-Integration und Abnahme
+### Task 5: Isolierte Lidarr-Integration und Abnahme
 
 **Dateien:** Neu `P/Lidarr.Plugin.Monochrome.csproj`, `P/Plugin.cs`, `P/MonochromeIndexer.cs`, `P/MonochromeSettings.cs`, `P/MonochromeDownloadProtocol.cs`, `H/IndexerTests.cs`, `H/PreviewHostTests.cs`, `README.md`. `docs/host-contract.md` mit Resultaten aktualisieren.
 
