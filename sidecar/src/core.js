@@ -23,20 +23,22 @@ function requireMp3(audio) {
 async function tagReleaseTrack(file, tags, quality) {
   const ext = path.extname(file);
   let convert = false;
+  let aac = false;
   if (quality === 'lossless' || quality === 'high') {
     const audio = await probeAudio(file);
     if (quality === 'lossless' && (ext !== '.flac' || audio?.codec_name !== 'flac'))
       throw new Error(`Expected FLAC, received ${audio?.codec_name || 'unknown'} (${ext})`);
     if (quality === 'high') {
       convert = audio?.codec_name === 'flac';
-      if (!convert) {
+      aac = audio?.codec_name === 'aac';
+      if (!convert && !aac) {
         requireMp3(audio);
         if (ext !== '.mp3') throw new Error(`Expected MP3 extension, received ${ext}`);
       }
     }
   }
-  if (!convert && !['.mp3', '.flac', '.m4a', '.opus', '.ogg'].includes(ext)) return file;
-  const output = convert ? file.slice(0, -ext.length) + '.mp3' : file;
+  if (!convert && !aac && !['.mp3', '.flac', '.m4a', '.opus', '.ogg'].includes(ext)) return file;
+  const output = convert || aac ? file.slice(0, -ext.length) + (aac ? '.m4a' : '.mp3') : file;
   const temp = path.join(path.dirname(file), `.tagged${path.extname(output)}`);
   const metadata = Object.entries(tags).filter(([, value]) => value)
     .flatMap(([key, value]) => ['-metadata', `${key}=${value}`]);
@@ -293,7 +295,7 @@ export function createCore(deps = {}) {
     throw new Error('Play resolver rate limited.');
   }
 
-  async function downloadTrackToFile(track, quality, destDir, baseName) {
+  async function downloadTrackToFile(track, quality, destDir, baseName, probeBeforePublish = false) {
     let session = await getSession(false);
     let { res, text } = await resolvePlayUrl(track.trackId, quality, session);
     if (res.status === 401) {
@@ -330,7 +332,7 @@ export function createCore(deps = {}) {
     fs.readSync(fd, head, 0, 4, 0);
     fs.closeSync(fd);
     const magic = head.toString('latin1');
-    if (ext === 'flac' && magic !== 'fLaC') throw new Error(`Invalid FLAC magic in downloaded file: ${baseName}.${ext}`);
+    if (!probeBeforePublish && ext === 'flac' && magic !== 'fLaC') throw new Error(`Invalid FLAC magic in downloaded file: ${baseName}.${ext}`);
     return {
       path: filePath,
       sizeBytes: bytes,
@@ -382,7 +384,7 @@ export function createCore(deps = {}) {
           ? `${discOf(raw, i)}-${String(num).padStart(2, '0')}`
           : String(num).padStart(2, '0');
         const base = `${prefix} - ${sanitize(slim.title || trackId)}`;
-        const result = await downloadTrackToFile(slim, quality, staging, base);
+        const result = await downloadTrackToFile(slim, quality, staging, base, quality === 'high');
         const tagged = await tagReleaseTrack(result.path, {
           album: albumTitle, album_artist: artistName, artist: slim.artists.join('; ') || artistName,
           title: slim.title || trackId, date: year, track: num, disc: discOf(raw, i), isrc: slim.isrc,

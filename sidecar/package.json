@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node src/index.js",
     "server": "node src/server.js",
-    "test": "node --test test/core.test.js test/server.test.js"
+    "test": "node --test test/core.test.js test/server.test.js test/aac.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.17.0",
