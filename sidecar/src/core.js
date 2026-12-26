@@ -23,22 +23,19 @@ function requireMp3(audio) {
 async function tagReleaseTrack(file, tags, quality) {
   const ext = path.extname(file);
   let convert = false;
-  let aac = false;
+  let targetExt = ext;
   if (quality === 'lossless' || quality === 'high') {
     const audio = await probeAudio(file);
     if (quality === 'lossless' && (ext !== '.flac' || audio?.codec_name !== 'flac'))
       throw new Error(`Expected FLAC, received ${audio?.codec_name || 'unknown'} (${ext})`);
     if (quality === 'high') {
       convert = audio?.codec_name === 'flac';
-      aac = audio?.codec_name === 'aac';
-      if (!convert && !aac) {
-        requireMp3(audio);
-        if (ext !== '.mp3') throw new Error(`Expected MP3 extension, received ${ext}`);
-      }
+      targetExt = convert ? '.mp3' : { aac: '.m4a', opus: '.opus', vorbis: '.ogg', mp3: '.mp3' }[audio?.codec_name];
+      if (!targetExt) throw new Error(`Unsupported audio codec: ${audio?.codec_name || 'unknown'}`);
     }
   }
-  if (!convert && !aac && !['.mp3', '.flac', '.m4a', '.opus', '.ogg'].includes(ext)) return file;
-  const output = convert || aac ? file.slice(0, -ext.length) + (aac ? '.m4a' : '.mp3') : file;
+  if (!['.mp3', '.flac', '.m4a', '.opus', '.ogg'].includes(targetExt)) return file;
+  const output = targetExt === ext ? file : file.slice(0, file.length - ext.length) + targetExt;
   const temp = path.join(path.dirname(file), `.tagged${path.extname(output)}`);
   const metadata = Object.entries(tags).filter(([, value]) => value)
     .flatMap(([key, value]) => ['-metadata', `${key}=${value}`]);

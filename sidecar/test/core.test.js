@@ -139,9 +139,10 @@ test('high converts FLAC and publishes only tagged MP3 320', async t => {
   assert.equal(info.format.tags.title, 'One');
 });
 
-test('high rejects low bitrate MP3', async t => {
+test('high preserves source MP3 bitrate', async t => {
   const { core } = releaseCore(t, { format: 'mp3', bitrate: '128k' });
-  await assert.rejects(core.downloadRelease({ releaseId: 'r1', quality: 'high' }), /Expected MP3/);
+  const { files } = await core.downloadRelease({ releaseId: 'r1', quality: 'high' });
+  assert.equal(execFileSync('ffprobe', ['-v','error','-show_entries','stream=bit_rate','-of','csv=p=0',files[0]]).toString().trim(), '128000');
 });
 
 test('audio GET recovers after 502', async t => {

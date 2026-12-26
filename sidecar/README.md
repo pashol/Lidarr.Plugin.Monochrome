@@ -52,7 +52,7 @@ prüft die tatsächliche Qualität beim Download:
 | `quality` im Job | Prüfung |
 |---|---|
 | `lossless` | FLAC-Datei mit FLAC-Audiostream |
-| `high` | MP3-Datei mit 320 kbit/s |
+| `high` | MP3, AAC (M4A), Opus oder Vorbis (Ogg) in Originalqualität. FLAC wird in MP3 mit 320 kbit/s umgewandelt. |
 | `low` | Keine feste Codec- oder Bitratenvorgabe |
 
 `auto` ist nur eine Indexer-Einstellung. Fehlt `quality` im HTTP-Aufruf oder

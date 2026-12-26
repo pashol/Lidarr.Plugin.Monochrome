@@ -80,6 +80,8 @@ in Lidarr gemountet). `SIDECAR_DATA_DIR` (`/data`) hält nur Job-Metadaten.
 - Quality: `auto` (Standard) bietet FLAC und MP3 320 getrennt an. Lidarr wählt
   anhand des Künstlerprofils. Die Verfügbarkeit prüft der Sidecar erst beim
   Download. `lossless`, `high` und `low` bleiben als feste Auswahl erhalten.
+  Die Anzeige „MP3 320“ steht für `high`. Je nach Quelle bleibt der Ton als
+  MP3, AAC, Opus oder Vorbis mit der ursprünglichen Bitrate erhalten.
 
 ## Dokumentation
 
